@@ -1,61 +1,61 @@
 <?php
-require_once __DIR__ . '/session.php';
+// autentica.php - valida credenciais e inicia sessão
+session_start();
 require_once __DIR__ . '/conexao.php';
 
-// Limite de tentativas por sessão/IP
+// Proteção simples contra brute-force por sessão
+if (!isset($_SESSION['login_attempts'])) $_SESSION['login_attempts'] = 0;
 $MAX_ATTEMPTS = 5;
-$LOCKOUT_MINUTES = 15;
 
-if (!isset($_SESSION['login_attempts'])) {
-    $_SESSION['login_attempts'] = 0;
-    $_SESSION['login_lock_until'] = null;
-}
+$email = filter_input(INPUT_POST, 'email', FILTER_VALIDATE_EMAIL);
+$senha = filter_input(INPUT_POST, 'senha', FILTER_UNSAFE_RAW);
 
-if (!empty($_SESSION['login_lock_until']) && time() < $_SESSION['login_lock_until']) {
-    $wait = ceil( ($_SESSION['login_lock_until'] - time()) / 60 );
-    header('Location: index.php?error=' . urlencode("Bloqueado por tentativas falhas. Tente novamente em {$wait} minuto(s)."));
+if (!$email || !$senha) {
+    $err = 'Preencha e-mail e senha.';
+    header('Location: index.php?error=' . urlencode($err));
     exit;
 }
 
-$email = filter_input(INPUT_POST, 'email', FILTER_VALIDATE_EMAIL);
-$senha = $_POST['senha'] ?? '';
-
-if (!$email || !$senha) {
-    header('Location: index.php?error=' . urlencode('Informe e-mail e senha.'));
+if ($_SESSION['login_attempts'] >= $MAX_ATTEMPTS) {
+    $err = 'Número máximo de tentativas atingido. Aguarde e tente novamente.';
+    header('Location: index.php?error=' . urlencode($err));
     exit;
 }
 
 try {
+    $pdo = getPDO();
     $stmt = $pdo->prepare('SELECT id, email, senha_hash, perfil FROM usuarios WHERE email = :email LIMIT 1');
     $stmt->execute([':email' => $email]);
-    $user = $stmt->fetch(PDO::FETCH_ASSOC);
+    $user = $stmt->fetch();
 
     if ($user && password_verify($senha, $user['senha_hash'])) {
-        // sucesso: limpar contador e iniciar sessão
-        $_SESSION['login_attempts'] = 0;
-        $_SESSION['login_lock_until'] = null;
-
-        // Dados mínimos de sessão
+        // Login válido
+        // Regenerar ID de sessão para evitar fixation
         session_regenerate_id(true);
-        $_SESSION['usuario'] = $user['email'];
+
+        // Normalizar dados de usuário na sessão (não salvar senha)
+        $_SESSION['usuario'] = ['id' => $user['id'], 'email' => $user['email']];
         $_SESSION['perfil'] = $user['perfil'];
+        // resetar contador de tentativas
+        $_SESSION['login_attempts'] = 0;
+
         header('Location: dashboard.php');
         exit;
     } else {
-        // falha: incrementar tentativas
+        // Credenciais inválidas
         $_SESSION['login_attempts'] += 1;
-        if ($_SESSION['login_attempts'] >= $MAX_ATTEMPTS) {
-            $_SESSION['login_lock_until'] = time() + ($LOCKOUT_MINUTES * 60);
-            header('Location: index.php?error=' . urlencode('Máximas tentativas atingidas. Tente novamente mais tarde.'));
-            exit;
+        $remaining = $MAX_ATTEMPTS - $_SESSION['login_attempts'];
+        if ($remaining <= 0) {
+            $msg = 'Número máximo de tentativas atingido. Aguarde e tente novamente.';
         } else {
-            $rest = $MAX_ATTEMPTS - $_SESSION['login_attempts'];
-            header('Location: index.php?error=' . urlencode("Credenciais inválidas. Restam {$rest} tentativa(s)."));
-            exit;
+            $msg = 'Credenciais inválidas. Tentativas restantes: ' . $remaining . '.';
         }
+        header('Location: index.php?error=' . urlencode($msg));
+        exit;
     }
 } catch (Exception $e) {
-    // Erro de sistema (não expor detalhes)
-    header('Location: index.php?error=' . urlencode('Erro no servidor. Tente novamente mais tarde.'));
+    // Não expor detalhes em produção
+    $err = 'Erro no servidor. Verifique a configuração do banco.';
+    header('Location: index.php?error=' . urlencode($err));
     exit;
 }

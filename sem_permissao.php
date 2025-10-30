@@ -1,5 +1,4 @@
 <?php
-require_once __DIR__ . '/session.php';
 // sem_permissao.php
 ?>
 <!doctype html>

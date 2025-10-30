@@ -1,19 +1,21 @@
 <?php
-// verifica_sessao.php - guard reutilizável
-require_once __DIR__ . '/session.php';
+// verifica_sessao.php - guard para páginas restritas
+if (session_status() !== PHP_SESSION_ACTIVE) session_start();
 
-// Se a página que requisita definir $perfil_exigido, será verificado
-// Exemplo no topo de um arquivo restrito:
-// <?php $perfil_exigido = 'admin'; require_once 'verifica_sessao.php'; ?>
+// $perfis_permitidos: array de perfis que podem acessar a página atual.
+// Se não fornecido, aceita qualquer usuário logado.
+if (!isset($perfis_permitidos)) $perfis_permitidos = null;
 
 if (!isset($_SESSION['usuario'])) {
-    // sessão ausente ou expirada
-    header('Location: index.php?msg=' . urlencode('Sessão ausente. Faça login por favor.'));
+    // Sessão ausente ou expirada
+    $msg = 'Para acessar essa página é necessário fazer login.';
+    header('Location: index.php?error=' . urlencode($msg));
     exit;
 }
 
-if (isset($perfil_exigido) && is_string($perfil_exigido)) {
-    if (!isset($_SESSION['perfil']) || $_SESSION['perfil'] !== $perfil_exigido) {
+if ($perfis_permitidos !== null) {
+    $perfil = $_SESSION['perfil'] ?? null;
+    if (!in_array($perfil, (array)$perfis_permitidos, true)) {
         header('Location: sem_permissao.php');
         exit;
     }

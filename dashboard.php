@@ -1,5 +1,4 @@
 <?php
-require_once __DIR__ . '/session.php';
 // dashboard.php - página restrita
 $perfis_permitidos = ['admin','user']; // permitir ambos
 require_once __DIR__ . '/verifica_sessao.php';
